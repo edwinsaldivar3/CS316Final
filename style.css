@@ -1,0 +1,21 @@
+body { background-color: #c5e5cf; color: #18352b; font-family: Arial, sans-serif; font-size: 20px; text-align: center; margin: 24px; }
+button, input, select { font-size: 20px; padding: 8px; margin: 6px; }
+button { background-color: #fff0ad; border: 2px solid #42634b; border-radius: 8px; cursor: pointer; }
+button:hover, input:hover, select:hover { background-color: #f4ce64; }
+button:active, input:focus, select:focus { background-color: #c4dcff; }
+button:disabled { opacity: 0.5; cursor: default; }
+table { margin: auto; border-collapse: collapse; }
+th, td { border: 1px solid #42634b; padding: 10px; }
+#arena { background-color: #a9d4ed; border: 3px solid #42634b; display: flex; justify-content: space-around; padding: 20px; overflow: hidden; }
+#arena.night { background-color: #34375d; color: white; }
+.fighter { width: 43%; }
+.sprite { font-size: 76px; margin: 20px 0; }
+.health { background-color: #ddd; height: 18px; border: 1px solid #333; }
+.health div { background-color: #319a45; height: 100%; width: 100%; transition: width 0.5s; }
+.attackRight { animation: right 0.5s; }
+.attackLeft { animation: left 0.5s; }
+.faint { animation: faint 0.5s; }
+@keyframes right { 50% { transform: translateX(80px); } }
+@keyframes left { 50% { transform: translateX(-80px); } }
+@keyframes faint { 50% { opacity: 0; transform: translateY(20px); } }
+[hidden] { display: none !important; }

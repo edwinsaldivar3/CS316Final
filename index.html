@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Pokemon Battle</title>
+        <link rel="stylesheet" href="style.css">
+    </head>
+    <body>
+        <h1>Pokemon Battle</h1>
+        <div id="login">
+            <h2>Login</h2>
+            <label>Username <input id="username"></label><br>
+            <label>Password <input id="password" type="password"></label><br>
+            <label><input id="remember" type="checkbox"> Remember username</label><br>
+            <button onclick="login()">Login</button>
+            <button onclick="show('create')">Create Account</button>
+        </div>
+        <div id="create" hidden>
+            <h2>Create Account</h2>
+            <label>Username <input id="newUser"></label><br>
+            <label>Password <input id="newPass" type="password"></label><br>
+            <label>Starter <select id="starter"><option value="">Choose</option><option value="0">Charmander</option><option value="1">Squirtle</option><option value="2">Bulbasaur</option></select></label><br>
+            <button onclick="create()">Create Account</button>
+            <button onclick="show('login')">Back</button>
+        </div>
+        <div id="navigation" hidden>
+            <button onclick="goMenu()">Main Menu</button>
+            <button onclick="logout()">Logout</button>
+        </div>
+        <div id="menu" hidden>
+            <h2>Main Menu</h2>
+            <button onclick="play('Computer')">Computer Battle</button>
+            <button onclick="play('PvP')">Live Battle</button><br>
+            <button onclick="openPage('leaders')">Leaderboards</button>
+            <button onclick="openPage('details')">Account Details</button><br>
+            <button onclick="openPage('inventory')">Inventory</button>
+            <button onclick="openPage('store')">Store</button>
+        </div>
+        <div id="leaders" hidden><h2>Leaderboards</h2><table id="ranking"></table></div>
+        <div id="details" hidden><h2>Account Details</h2><p id="info"></p></div>
+        <div id="inventory" hidden><h2>Inventory</h2><p id="items"></p><button id="toggle" onclick="send({type:'theme'})">Toggle Night Theme</button></div>
+        <div id="store" hidden><h2>Store</h2><p id="balance"></p><button onclick="buy('potion')">Buy Potion - 10 coins</button><button onclick="buy('theme')">Buy Night Theme - 40 coins</button></div>
+        <div id="battle" hidden>
+            <h2 id="mode"></h2>
+            <div id="arena">
+                <div class="fighter"><p id="myName"></p><div class="health"><div id="myHP"></div></div><div id="mySprite" class="sprite"></div></div>
+                <div class="fighter"><p id="enemyName"></p><div class="health"><div id="enemyHP"></div></div><div id="enemySprite" class="sprite"></div></div>
+            </div>
+            <p id="battleLog"></p>
+            <div id="actions"></div>
+            <div id="switches"></div>
+        </div>
+        <p id="message"></p>
+        <script src="script.js"></script>
+    </body>
+</html>
