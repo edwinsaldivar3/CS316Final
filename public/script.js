@@ -3,74 +3,344 @@ let websocket;
 let loggedIn = false;
 let data;
 let page = 'login';
-let pages = ['login','create','menu','leaders','details','inventory','store','battle'];
-function el(id) { return document.getElementById(id); }
-function show(name) {
-    page=name;
-    for(let p of pages) el(p).hidden=p!==name;
-    el('navigation').hidden=!loggedIn;
-    el('message').textContent='';
+let pages = ['login', 'create', 'menu', 'leaders', 'details', 'inventory', 'store', 'battle'];
+
+function el(id) {
+    return document.getElementById(id);
 }
+
+function show(name) {
+    page = name;
+
+    for (let p of pages) {
+        el(p).hidden = p !== name;
+    }
+
+    el('navigation').hidden = !loggedIn;
+    el('message').textContent = '';
+}
+
 function connect() {
     websocket = new WebSocket(url);
+
     websocket.onmessage = event => receive(JSON.parse(event.data));
+
     websocket.onclose = () => {
-        if(loggedIn){show('menu');el('message').textContent='Disconnected. Reconnect to continue; no battle result recorded.';}
-        setTimeout(connect,1500);
+        if (loggedIn) {
+            show('menu');
+            el('message').textContent = 'Disconnected. Reconnect to continue; no battle result recorded.';
+        }
+
+        setTimeout(connect, 1500);
     };
+
     websocket.onopen = () => {
-        if(loggedIn && credentials)send(credentials);
+        if (loggedIn && credentials) {
+            send(credentials);
+        }
     };
 }
-let credentials=null;
+
+let credentials = null;
 connect();
+
 function send(message) {
-    if(websocket.readyState!==WebSocket.OPEN){alert('Not connected. Please try again.');return false;}
-    websocket.send(JSON.stringify(message));return true;
-}
-el('remember').checked=localStorage.getItem('remember')==='true';
-if(el('remember').checked)el('username').value=localStorage.getItem('username')||'';
-function remember(){localStorage.setItem('remember',el('remember').checked);if(el('remember').checked)localStorage.setItem('username',el('username').value);else localStorage.removeItem('username');}
-el('remember').onchange=remember;
-el('username').oninput=remember;
-function login(){remember();credentials={type:'login',username:el('username').value,password:el('password').value};send(credentials);}
-function create(){let username=el('newUser').value,password=el('newPass').value,starter=el('starter').value;if(!username.trim()||!password.trim()||starter===''){alert('Complete all fields');return;}credentials={type:'login',username,password};send({type:'create',username,password,starter:Number(starter)});}
-function goMenu(){send({type:'menu'});}
-function logout(){send({type:'logout'});}
-function openPage(name){show(name);send({type:'view'});}
-function play(mode){send({type:'play',mode});}
-function buy(item){send({type:'buy',item});}
-function receive(m){
-    if(m.type==='error'){alert(m.message);return;}
-    if(m.type==='login'){loggedIn=true;show('menu');}
-    if(m.type==='logout'){loggedIn=false;credentials=null;el('password').value='';el('username').value=el('remember').checked?localStorage.getItem('username')||'':'';show('login');}
-    if(m.type==='menu')show('menu');
-    if(m.type==='waiting'){show('battle');el('mode').textContent='Waiting for another player...';el('arena').hidden=true;el('actions').replaceChildren();el('switches').replaceChildren();el('battleLog').textContent='';}
-    if(m.type==='account'){
-        data=m.account;
-        el('info').textContent='Username: '+data.username+' | Wins: '+data.wins+' | Rank: '+m.rank+' | Coins: '+data.coins+' | Starter: '+['Charmander','Squirtle','Bulbasaur'][data.starter];
-        el('items').textContent='Charmander, Squirtle, Bulbasaur | Potions: '+data.potions+' | Night theme: '+(data.ownsTheme?(data.theme?'On':'Off'):'Not owned');
-        el('toggle').disabled=!data.ownsTheme;
-        el('balance').textContent='Coins: '+data.coins;
-        el('arena').classList.toggle('night',data.theme);
-        let table=el('ranking');table.replaceChildren();let row=table.insertRow();for(let label of ['Rank','Username','Wins']){let th=document.createElement('th');th.textContent=label;row.appendChild(th);}
-        for(let i=0;i<m.leaders.length;i++){let r=table.insertRow();for(let value of [i+1,m.leaders[i].username,m.leaders[i].wins])r.insertCell().textContent=value;}
+    if (websocket.readyState !== WebSocket.OPEN) {
+        alert('Not connected. Please try again.');
+        return false;
     }
-    if(m.type==='battle')renderBattle(m);
-    if(m.type==='end'){el('actions').replaceChildren();el('switches').replaceChildren();el('battleLog').textContent=m.message;el('message').textContent=m.message;}
+
+    websocket.send(JSON.stringify(message));
+    return true;
 }
-function button(parent,label,action,disabled){let b=document.createElement('button');b.textContent=label;b.onclick=()=>send(action);b.disabled=disabled;el(parent).appendChild(b);}
-function animate(id,cls){let node=el(id);node.classList.remove(cls);void node.offsetWidth;node.classList.add(cls);setTimeout(()=>node.classList.remove(cls),500);}
-function renderBattle(m){
-    if(page!=='battle')show('battle');el('arena').hidden=false;el('mode').textContent=m.mode+' Battle';
-    let a=m.mine[m.active],b=m.enemy[m.other];let sprites={Fire:'🦎',Water:'🐢',Grass:'🌱'};
-    el('myName').textContent=a.name+' ('+a.type+') HP '+a.hp+'/100';el('enemyName').textContent=b.name+' ('+b.type+') HP '+b.hp+'/100';
-    el('mySprite').textContent=sprites[a.type];el('enemySprite').textContent=sprites[b.type];el('myHP').style.width=a.hp+'%';el('enemyHP').style.width=b.hp+'%';
-    el('battleLog').textContent=m.pending?'Waiting for opponent...':m.events.map(e=>e.text).join(' | ');
-    for(let e of m.events){if(e.kind==='attack'){let mine=e.mine;animate(mine?'mySprite':'enemySprite',mine?'attackRight':'attackLeft');if(e.faint)animate(mine?'enemySprite':'mySprite','faint');}}
-    el('actions').replaceChildren();el('switches').replaceChildren();
-    let names={Fire:['Ember','Flame Wheel','Fire Fang','Flamethrower'],Water:['Bubble','Water Gun','Aqua Jet','Water Pulse'],Grass:['Absorb','Vine Whip','Razor Leaf','Energy Ball']};
-    for(let i=0;i<4;i++)button('actions',names[a.type][i]+' PP '+a.pp[i],{type:'action',kind:'attack',index:i},m.pending||a.pp[i]===0);
-    button('actions','Potion ('+m.potions+')',{type:'action',kind:'item'},m.pending||m.potions===0||a.hp===100);
-    for(let i=0;i<3;i++)button('switches','Switch: '+m.mine[i].name+' HP '+m.mine[i].hp,{type:'action',kind:'switch',index:i},m.pending||i===m.active||m.mine[i].hp===0);
+
+el('remember').checked = localStorage.getItem('remember') === 'true';
+
+if (el('remember').checked) {
+    el('username').value = localStorage.getItem('username') || '';
+}
+
+function remember() {
+    localStorage.setItem('remember', el('remember').checked);
+
+    if (el('remember').checked) {
+        localStorage.setItem('username', el('username').value);
+    } else {
+        localStorage.removeItem('username');
+    }
+}
+
+el('remember').onchange = remember;
+el('username').oninput = remember;
+
+function login() {
+    remember();
+
+    credentials = {
+        type: 'login',
+        username: el('username').value,
+        password: el('password').value
+    };
+
+    send(credentials);
+}
+
+function create() {
+    let username = el('newUser').value;
+    let password = el('newPass').value;
+    let starter = el('starter').value;
+
+    if (!username.trim() || !password.trim() || starter === '') {
+        alert('Complete all fields');
+        return;
+    }
+
+    credentials = {
+        type: 'login',
+        username: username,
+        password: password
+    };
+
+    send({
+        type: 'create',
+        username: username,
+        password: password,
+        starter: Number(starter)
+    });
+}
+
+function goMenu() {
+    send({ type: 'menu' });
+}
+
+function logout() {
+    send({ type: 'logout' });
+}
+
+function openPage(name) {
+    show(name);
+    send({ type: 'view' });
+}
+
+function play(mode) {
+    send({ type: 'play', mode: mode });
+}
+
+function buy(item) {
+    send({ type: 'buy', item: item });
+}
+
+function receive(message) {
+    if (message.type === 'error') {
+        alert(message.message);
+        return;
+    }
+
+    if (message.type === 'login') {
+        loggedIn = true;
+        show('menu');
+    }
+
+    if (message.type === 'logout') {
+        loggedIn = false;
+        credentials = null;
+        el('password').value = '';
+
+        if (el('remember').checked) {
+            el('username').value = localStorage.getItem('username') || '';
+        } else {
+            el('username').value = '';
+        }
+
+        show('login');
+    }
+
+    if (message.type === 'menu') {
+        show('menu');
+    }
+
+    if (message.type === 'waiting') {
+        show('battle');
+        el('mode').textContent = 'Waiting for another player...';
+        el('arena').hidden = true;
+        el('actions').textContent = '';
+        el('switches').textContent = '';
+        el('battleLog').textContent = '';
+    }
+
+    if (message.type === 'account') {
+        data = message.account;
+
+        let starters = ['Charmander', 'Squirtle', 'Bulbasaur'];
+
+        el('info').textContent =
+            'Username: ' + data.username +
+            ' | Wins: ' + data.wins +
+            ' | Rank: ' + message.rank +
+            ' | Coins: ' + data.coins +
+            ' | Starter: ' + starters[data.starter];
+
+        el('items').textContent =
+            'Charmander, Squirtle, Bulbasaur | Potions: ' + data.potions;
+
+        el('balance').textContent = 'Coins: ' + data.coins;
+
+        let table = el('ranking');
+        table.textContent = '';
+
+        let row = table.insertRow();
+        let labels = ['Rank', 'Username', 'Wins'];
+
+        for (let i = 0; i < labels.length; i++) {
+            let th = document.createElement('th');
+            th.textContent = labels[i];
+            row.appendChild(th);
+        }
+
+        for (let i = 0; i < message.leaders.length; i++) {
+            let row = table.insertRow();
+
+            row.insertCell().textContent = i + 1;
+            row.insertCell().textContent = message.leaders[i].username;
+            row.insertCell().textContent = message.leaders[i].wins;
+        }
+    }
+
+    if (message.type === 'battle') {
+        renderBattle(message);
+    }
+
+    if (message.type === 'end') {
+        el('actions').textContent = '';
+        el('switches').textContent = '';
+        el('battleLog').textContent = message.message;
+        el('message').textContent = message.message;
+    }
+}
+
+function button(parent, label, action, disabled) {
+    let b = document.createElement('button');
+
+    b.textContent = label;
+    b.onclick = () => send(action);
+    b.disabled = disabled;
+
+    el(parent).appendChild(b);
+}
+
+function animate(id, cls) {
+    let node = el(id);
+
+    node.classList.remove(cls);
+    node.classList.add(cls);
+
+    setTimeout(() => node.classList.remove(cls), 500);
+}
+
+// Update the battle display
+
+function renderBattle(message) {
+    if (page !== 'battle') {
+        show('battle');
+    }
+
+    el('arena').hidden = false;
+    el('mode').textContent = message.mode + ' Battle';
+
+    let player = message.mine[message.active];
+    let enemy = message.enemy[message.other];
+
+    let sprites = {
+        Fire: '🦎',
+        Water: '🐢',
+        Grass: '🌱'
+    };
+
+    el('myName').textContent =
+        player.name + ' (' + player.type + ') HP ' + player.hp + '/100';
+
+    el('enemyName').textContent =
+        enemy.name + ' (' + enemy.type + ') HP ' + enemy.hp + '/100';
+
+    el('mySprite').textContent = sprites[player.type];
+    el('enemySprite').textContent = sprites[enemy.type];
+
+    el('myHP').style.width = player.hp + '%';
+    el('enemyHP').style.width = enemy.hp + '%';
+
+    let log = '';
+
+    if (message.pending) {
+        log = 'Waiting for opponent...';
+    } else {
+        for (let i = 0; i < message.events.length; i++) {
+            if (i > 0) {
+                log += ' | ';
+            }
+
+            log += message.events[i].text;
+        }
+    }
+
+    el('battleLog').textContent = log;
+
+    // Play battle animations
+
+    for (let i = 0; i < message.events.length; i++) {
+        let event = message.events[i];
+
+        if (event.kind === 'attack') {
+            if (event.mine) {
+                animate('mySprite', 'attackRight');
+
+                if (event.faint) {
+                    animate('enemySprite', 'faint');
+                }
+            } else {
+                animate('enemySprite', 'attackLeft');
+
+                if (event.faint) {
+                    animate('mySprite', 'faint');
+                }
+            }
+        }
+    }
+
+    el('actions').textContent = '';
+    el('switches').textContent = '';
+
+    let names = {
+        Fire: ['Ember', 'Flame Wheel', 'Fire Fang', 'Flamethrower'],
+        Water: ['Bubble', 'Water Gun', 'Aqua Jet', 'Water Pulse'],
+        Grass: ['Absorb', 'Vine Whip', 'Razor Leaf', 'Energy Ball']
+    };
+
+    // Create attack buttons
+
+    for (let i = 0; i < 4; i++) {
+        button(
+            'actions',
+            names[player.type][i] + ' PP ' + player.pp[i],
+            { type: 'action', kind: 'attack', index: i },
+            message.pending || player.pp[i] === 0
+        );
+    }
+
+    button(
+        'actions',
+        'Potion (' + message.potions + ')',
+        { type: 'action', kind: 'item' },
+        message.pending || message.potions === 0 || player.hp === 100
+    );
+
+    // Create buttons for switching Pokemon
+
+    for (let i = 0; i < 3; i++) {
+        button(
+            'switches',
+            'Switch: ' + message.mine[i].name + ' HP ' + message.mine[i].hp,
+            { type: 'action', kind: 'switch', index: i },
+            message.pending || i === message.active || message.mine[i].hp === 0
+        );
+    }
 }
