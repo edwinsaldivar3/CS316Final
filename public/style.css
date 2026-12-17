@@ -52,11 +52,6 @@ th, td {
     overflow: hidden;
 }
 
-#arena.night {
-    background-color: #34375d;
-    color: white;
-}
-
 .fighter {
     width: 43%;
 }
