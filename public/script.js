@@ -253,9 +253,9 @@ function renderBattle(message) {
     // Pokemon images
 
     let sprites = {
-        Fire: 'images/Charmender.jpeg',
+        Fire: 'images/Charmender.jpg',
         Water: 'images/Squirtel.png',
-        Grass: 'images/Bulbasour.jpeg'
+        Grass: 'images/Bulbasour.jpg'
     };
 
     el('myName').textContent =
