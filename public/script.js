@@ -255,7 +255,7 @@ function renderBattle(message) {
     let sprites = {
         Fire: 'images/Charmender.jpg',
         Water: 'images/Squirtel.png',
-        Grass: 'images/Bulbasour.jpg'
+        Grass: 'images/Bulbasour.png'
     };
 
     el('myName').textContent =
