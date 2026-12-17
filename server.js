@@ -2,149 +2,677 @@ const express = require('express');
 const http = require('http');
 const fs = require('fs');
 const { WebSocketServer } = require('ws');
+
 const app = express();
+
 app.use(express.static('public'));
+
 const server = http.createServer(app);
-const websocket = new WebSocketServer({server});
+const websocket = new WebSocketServer({ server });
+
 let accounts = JSON.parse(fs.readFileSync('accounts.json'));
 let waiting = null;
 let games = [];
+
 const monsters = [
-    {name:'Charmander',type:'Fire',speed:12},
-    {name:'Squirtle',type:'Water',speed:10},
-    {name:'Bulbasaur',type:'Grass',speed:11}
+    { name: 'Charmander', type: 'Fire', speed: 12 },
+    { name: 'Squirtle', type: 'Water', speed: 10 },
+    { name: 'Bulbasaur', type: 'Grass', speed: 11 }
 ];
-function save(a) {
-    fs.writeFileSync('account_' + a.id + '.json', JSON.stringify(a,null,4));
+
+// Save account information
+
+function save(account) {
+    fs.writeFileSync(
+        'account_' + account.id + '.json',
+        JSON.stringify(account, null, 4)
+    );
 }
-function load(id) { return JSON.parse(fs.readFileSync('account_' + id + '.json')); }
-function send(s,data) { if(s && s.readyState === 1) s.send(JSON.stringify(data)); }
-function account(s) { return load(s.id); }
-function team(a) {
-    let order = [a.starter];
-    for(let i=0;i<3;i++) if(i!==a.starter) order.push(i);
-    return order.map(i=>({name:monsters[i].name,type:monsters[i].type,speed:monsters[i].speed,hp:100,pp:[10,8,6,4]}));
+
+function load(id) {
+    return JSON.parse(fs.readFileSync('account_' + id + '.json'));
 }
-function view(s) {
-    let a=account(s);
-    let ranks=accounts.map(x=>load(x.id)).sort((a,b)=>b.wins-a.wins);
-    send(s,{type:'account',account:a,rank:ranks.findIndex(x=>x.id===a.id)+1,leaders:ranks.map(x=>({username:x.username,wins:x.wins}))});
-}
-function state(g,events=[]) {
-    for(let i=0;i<2;i++) send(g.sockets[i],{type:'battle',mine:g.teams[i],enemy:g.teams[1-i],active:g.active[i],other:g.active[1-i],pending:!!g.actions[i],events:events.map(e=>({...e,mine:e.side===i})),mode:g.mode,potions:g.potions[i]});
-}
-function finish(g,winner,reason) {
-    if(g.done) return;
-    g.done=true;
-    if(winner!==-1 && g.sockets[winner]) {
-        let a=account(g.sockets[winner]); a.wins++; a.coins+=20; save(a);
+
+function send(socket, data) {
+    if (socket && socket.readyState === 1) {
+        socket.send(JSON.stringify(data));
     }
-    for(let i=0;i<2;i++) {
-        let s=g.sockets[i];
-        if(s) {s.game=null; send(s,{type:'end',message:winner===-1?reason:(i===winner?'You win! +20 coins':'You lose!')+' '+reason}); view(s);}
-    }
-    games=games.filter(x=>x!==g);
 }
-function start(s,t) {
-    let a=account(s), b=t?account(t):{starter:Math.floor(Math.random()*3),potions:1};
-    let g={sockets:[s,t],teams:[team(a),team(b)],active:[0,0],actions:[null,null],potions:[a.potions,b.potions],mode:t?'PvP':'Computer',done:false};
-    s.game=g; if(t)t.game=g; games.push(g); state(g);
+
+function account(socket) {
+    return load(socket.id);
 }
-function valid(g,i,a) {
-    let m=g.teams[i][g.active[i]];
-    if(a.kind==='switch') return Number.isInteger(a.index)&&a.index>=0&&a.index<3&&a.index!==g.active[i]&&g.teams[i][a.index].hp>0;
-    if(m.hp<=0)return false;
-    if(a.kind==='item')return g.potions[i]>0&&m.hp<100;
-    return a.kind==='attack'&&Number.isInteger(a.index)&&a.index>=0&&a.index<4&&m.pp[a.index]>0;
-}
-function computer(g) {
-    let m=g.teams[1][g.active[1]], choices=[];
-    for(let i=0;i<4;i++)if(m.pp[i]>0)choices.push({kind:'attack',index:i});
-    if(g.potions[1]>0&&m.hp<50)choices.push({kind:'item'});
-    for(let i=0;i<3;i++)if(i!==g.active[1]&&g.teams[1][i].hp>0)choices.push({kind:'switch',index:i});
-    return choices[Math.floor(Math.random()*choices.length)] || {kind:'exhausted'};
-}
-function resolve(g) {
-    let events=[];
-    let first=g.teams[0][g.active[0]].speed>=g.teams[1][g.active[1]].speed?0:1;
-    let order=[first,1-first];
-    // Switching and items happen before attacks.
-    order.sort((i,j)=>(g.actions[i].kind==='attack')-(g.actions[j].kind==='attack'));
-    for(let i of order) {
-        let a=g.actions[i], m=g.teams[i][g.active[i]], enemy=g.teams[1-i][g.active[1-i]];
-        if(m.hp<=0)continue;
-        if(a.kind==='exhausted'){m.hp=0;continue;}
-        if(a.kind==='switch'){g.active[i]=a.index;events.push({side:i,kind:'switch',text:'Switched monster'});}
-        else if(a.kind==='item'){
-            if(g.sockets[i]){let acc=account(g.sockets[i]);acc.potions--;save(acc);}
-            g.potions[i]--;m.hp=Math.min(100,m.hp+40);events.push({side:i,kind:'item',text:m.name+' healed'});
-        }else{
-            m.pp[a.index]--;let power=[15,20,25,30][a.index];
-            let beats={Fire:'Grass',Grass:'Water',Water:'Fire'};
-            let damage=power;
-            if(beats[m.type]===enemy.type)damage*=2;
-            else if(beats[enemy.type]===m.type)damage/=2;
-            enemy.hp=Math.max(0,enemy.hp-Math.ceil(damage));
-            events.push({side:i,kind:'attack',text:m.name+' dealt '+Math.ceil(damage)+' damage',faint:enemy.hp===0});
+
+// Create the player's team
+
+function team(player) {
+    let order = [player.starter];
+
+    for (let i = 0; i < 3; i++) {
+        if (i !== player.starter) {
+            order.push(i);
         }
     }
-    g.actions=[null,null];
-    for(let i=0;i<2;i++)if(g.teams[i][g.active[i]].hp===0){
-        let next=g.teams[i].findIndex(m=>m.hp>0);
-        if(next===-1){state(g,events);finish(g,1-i,'');return;}
-        g.active[i]=next;
+
+    let result = [];
+
+    for (let i = 0; i < order.length; i++) {
+        let monster = monsters[order[i]];
+
+        result.push({
+            name: monster.name,
+            type: monster.type,
+            speed: monster.speed,
+            hp: 100,
+            pp: [10, 8, 6, 4]
+        });
     }
-    state(g,events);
+
+    return result;
 }
-function leave(s,disconnected) {
-    if(waiting===s)waiting=null;
-    if(s.game){let g=s.game;finish(g,disconnected||g.mode==='Computer'?-1:1-g.sockets.indexOf(s),disconnected?'Battle disconnected. No wins or losses.':'Battle left.');}
-}
-websocket.on('connection',s=>{
-    s.alive=true;
-    s.on('pong',()=>s.alive=true);
-    s.on('message',raw=>{
-        try {
-            let m=JSON.parse(raw);
-            if(m.type==='create'||m.type==='login'){
-                if(s.id)return;
-                if(m.type==='create'){
-                    if(typeof m.username!=='string'||!m.username.trim()||typeof m.password!=='string'||!m.password.trim()||![0,1,2].includes(m.starter))throw Error('Complete all fields');
-                    if(accounts.some(a=>a.username===m.username))throw Error('Username already exists');
-                    let id=accounts.reduce((n,a)=>Math.max(n,a.id),0)+1;
-                    save({id,username:m.username,starter:m.starter,wins:0,coins:0,potions:1,theme:false,ownsTheme:false});
-                    accounts.push({id,username:m.username,password:m.password});fs.writeFileSync('accounts.json',JSON.stringify(accounts,null,4));
-                }
-                let a=accounts.find(a=>a.username===m.username&&a.password===m.password);
-                if(!a)throw Error('Incorrect username or password');
-                if([...websocket.clients].some(c=>c!==s&&c.id===a.id&&c.readyState===1))throw Error('Account already logged in');
-                s.id=a.id;send(s,{type:'login'});view(s);return;
-            }
-            if(!s.id)throw Error('Log in first');
-            if(m.type==='logout'){save(account(s));leave(s,false);s.id=null;send(s,{type:'logout'});}
-            else if(m.type==='menu'){leave(s,false);send(s,{type:'menu'});view(s);}
-            else if(m.type==='view')view(s);
-            else if(m.type==='play'){
-                if(s.game||waiting===s)throw Error('Already playing or waiting');
-                if(m.mode==='Computer')start(s,null);
-                else if(waiting&&waiting.readyState===1){let t=waiting;waiting=null;start(t,s);}
-                else {waiting=s;send(s,{type:'waiting'});}
-            }else if(m.type==='action'){
-                let g=s.game;if(!g||g.done)return;let i=g.sockets.indexOf(s);
-                if(g.actions[i]||!valid(g,i,m))throw Error('Invalid action');
-                g.actions[i]=m;
-                if(g.mode==='Computer')g.actions[1]=computer(g);
-                if(g.actions[0]&&g.actions[1])resolve(g);else state(g);
-            }else if(m.type==='buy'||m.type==='theme'){
-                if(s.game)throw Error('Finish battle first');let a=account(s);
-                if(m.type==='theme'){if(!a.ownsTheme)throw Error('Buy theme first');a.theme=!a.theme;}
-                else if(m.item==='potion'){if(a.coins<10)throw Error('Not enough coins');a.coins-=10;a.potions++;}
-                else if(m.item==='theme'){if(a.ownsTheme)throw Error('Already owned');if(a.coins<40)throw Error('Not enough coins');a.coins-=40;a.ownsTheme=true;}
-                else throw Error('Unknown item');save(a);view(s);
-            }
-        }catch(e){send(s,{type:'error',message:e.message});}
+
+// Display account information and leaderboard
+
+function view(socket) {
+    let player = account(socket);
+    let ranks = [];
+    let leaders = [];
+    let rank = 0;
+
+    for (let i = 0; i < accounts.length; i++) {
+        ranks.push(load(accounts[i].id));
+    }
+
+    ranks.sort((a, b) => b.wins - a.wins);
+
+    for (let i = 0; i < ranks.length; i++) {
+        if (ranks[i].id === player.id) {
+            rank = i + 1;
+        }
+
+        leaders.push({
+            username: ranks[i].username,
+            wins: ranks[i].wins
+        });
+    }
+
+    send(socket, {
+        type: 'account',
+        account: player,
+        rank: rank,
+        leaders: leaders
     });
-    s.on('close',()=>leave(s,true));
+}
+
+// Send the current battle information
+
+function state(game, events = []) {
+    for (let i = 0; i < 2; i++) {
+        let messages = [];
+
+        for (let j = 0; j < events.length; j++) {
+            let event = events[j];
+
+            messages.push({
+                side: event.side,
+                kind: event.kind,
+                text: event.text,
+                faint: event.faint,
+                mine: event.side === i
+            });
+        }
+
+        send(game.sockets[i], {
+            type: 'battle',
+            mine: game.teams[i],
+            enemy: game.teams[1 - i],
+            active: game.active[i],
+            other: game.active[1 - i],
+            pending: game.actions[i] !== null,
+            events: messages,
+            mode: game.mode,
+            potions: game.potions[i]
+        });
+    }
+}
+
+// Finish the battle and reward the winner
+
+function finish(game, winner, reason) {
+    if (game.done) {
+        return;
+    }
+
+    game.done = true;
+
+    if (winner !== -1 && game.sockets[winner]) {
+        let player = account(game.sockets[winner]);
+
+        player.wins++;
+        player.coins += 20;
+
+        save(player);
+    }
+
+    for (let i = 0; i < 2; i++) {
+        let socket = game.sockets[i];
+
+        if (socket) {
+            socket.game = null;
+
+            let message;
+
+            if (winner === -1) {
+                message = reason;
+            } else if (i === winner) {
+                message = 'You win! +20 coins ' + reason;
+            } else {
+                message = 'You lose! ' + reason;
+            }
+
+            send(socket, {
+                type: 'end',
+                message: message
+            });
+
+            view(socket);
+        }
+    }
+
+    for (let i = 0; i < games.length; i++) {
+        if (games[i] === game) {
+            games.splice(i, 1);
+            break;
+        }
+    }
+}
+
+// Start a computer or multiplayer battle
+
+function start(socket, opponent) {
+    let player = account(socket);
+    let enemy;
+    let mode;
+
+    if (opponent) {
+        enemy = account(opponent);
+        mode = 'PvP';
+    } else {
+        enemy = {
+            starter: Math.floor(Math.random() * 3),
+            potions: 1
+        };
+
+        mode = 'Computer';
+    }
+
+    let game = {
+        sockets: [socket, opponent],
+        teams: [team(player), team(enemy)],
+        active: [0, 0],
+        actions: [null, null],
+        potions: [player.potions, enemy.potions],
+        mode: mode,
+        done: false
+    };
+
+    socket.game = game;
+
+    if (opponent) {
+        opponent.game = game;
+    }
+
+    games.push(game);
+    state(game);
+}
+
+// Check if the selected action is allowed
+
+function valid(game, i, action) {
+    let pokemon = game.teams[i][game.active[i]];
+
+    if (action.kind === 'switch') {
+        return Number.isInteger(action.index) &&
+            action.index >= 0 &&
+            action.index < 3 &&
+            action.index !== game.active[i] &&
+            game.teams[i][action.index].hp > 0;
+    }
+
+    if (pokemon.hp <= 0) {
+        return false;
+    }
+
+    if (action.kind === 'item') {
+        return game.potions[i] > 0 && pokemon.hp < 100;
+    }
+
+    return action.kind === 'attack' &&
+        Number.isInteger(action.index) &&
+        action.index >= 0 &&
+        action.index < 4 &&
+        pokemon.pp[action.index] > 0;
+}
+
+// Randomly select an action for the computer
+
+function computer(game) {
+    let pokemon = game.teams[1][game.active[1]];
+    let choices = [];
+
+    for (let i = 0; i < 4; i++) {
+        if (pokemon.pp[i] > 0) {
+            choices.push({
+                kind: 'attack',
+                index: i
+            });
+        }
+    }
+
+    if (game.potions[1] > 0 && pokemon.hp < 50) {
+        choices.push({
+            kind: 'item'
+        });
+    }
+
+    for (let i = 0; i < 3; i++) {
+        if (i !== game.active[1] && game.teams[1][i].hp > 0) {
+            choices.push({
+                kind: 'switch',
+                index: i
+            });
+        }
+    }
+
+    if (choices.length === 0) {
+        return { kind: 'exhausted' };
+    }
+
+    let random = Math.floor(Math.random() * choices.length);
+
+    return choices[random];
+}
+
+// Process both players' actions
+
+function resolve(game) {
+    let events = [];
+    let first = 0;
+
+    if (game.teams[1][game.active[1]].speed >
+        game.teams[0][game.active[0]].speed) {
+        first = 1;
+    }
+
+    let order = [first, 1 - first];
+
+    // Switching and using potions happen before attacks
+
+    if (game.actions[order[0]].kind === 'attack' &&
+        game.actions[order[1]].kind !== 'attack') {
+        order = [order[1], order[0]];
+    }
+
+    for (let j = 0; j < order.length; j++) {
+        let i = order[j];
+
+        let action = game.actions[i];
+        let pokemon = game.teams[i][game.active[i]];
+        let enemy = game.teams[1 - i][game.active[1 - i]];
+
+        if (pokemon.hp <= 0) {
+            continue;
+        }
+
+        if (action.kind === 'exhausted') {
+            pokemon.hp = 0;
+            continue;
+        }
+
+        if (action.kind === 'switch') {
+            game.active[i] = action.index;
+
+            events.push({
+                side: i,
+                kind: 'switch',
+                text: 'Switched monster'
+            });
+        } else if (action.kind === 'item') {
+            if (game.sockets[i]) {
+                let player = account(game.sockets[i]);
+
+                player.potions--;
+                save(player);
+            }
+
+            game.potions[i]--;
+
+            pokemon.hp += 40;
+
+            if (pokemon.hp > 100) {
+                pokemon.hp = 100;
+            }
+
+            events.push({
+                side: i,
+                kind: 'item',
+                text: pokemon.name + ' healed'
+            });
+        } else {
+            pokemon.pp[action.index]--;
+
+            let powers = [15, 20, 25, 30];
+            let damage = powers[action.index];
+
+            // Calculate type advantages
+
+            if (
+                (pokemon.type === 'Fire' && enemy.type === 'Grass') ||
+                (pokemon.type === 'Grass' && enemy.type === 'Water') ||
+                (pokemon.type === 'Water' && enemy.type === 'Fire')
+            ) {
+                damage *= 2;
+            } else if (
+                (enemy.type === 'Fire' && pokemon.type === 'Grass') ||
+                (enemy.type === 'Grass' && pokemon.type === 'Water') ||
+                (enemy.type === 'Water' && pokemon.type === 'Fire')
+            ) {
+                damage /= 2;
+            }
+
+            damage = Math.ceil(damage);
+
+            enemy.hp -= damage;
+
+            if (enemy.hp < 0) {
+                enemy.hp = 0;
+            }
+
+            events.push({
+                side: i,
+                kind: 'attack',
+                text: pokemon.name + ' dealt ' + damage + ' damage',
+                faint: enemy.hp === 0
+            });
+        }
+    }
+
+    game.actions = [null, null];
+
+    // Check for fainted Pokemon
+
+    for (let i = 0; i < 2; i++) {
+        if (game.teams[i][game.active[i]].hp === 0) {
+            let next = -1;
+
+            for (let j = 0; j < 3; j++) {
+                if (game.teams[i][j].hp > 0) {
+                    next = j;
+                    break;
+                }
+            }
+
+            if (next === -1) {
+                state(game, events);
+                finish(game, 1 - i, '');
+                return;
+            }
+
+            game.active[i] = next;
+        }
+    }
+
+    state(game, events);
+}
+
+// Handle players leaving a battle
+
+function leave(socket, disconnected) {
+    if (waiting === socket) {
+        waiting = null;
+    }
+
+    if (socket.game) {
+        let game = socket.game;
+
+        if (disconnected) {
+            finish(game, -1, 'Battle disconnected. No wins or losses.');
+        } else if (game.mode === 'Computer') {
+            finish(game, -1, 'Battle left.');
+        } else {
+            let winner = 1 - game.sockets.indexOf(socket);
+
+            finish(game, winner, 'Battle left.');
+        }
+    }
+}
+
+// Handle WebSocket connections
+
+websocket.on('connection', socket => {
+    socket.alive = true;
+
+    socket.on('pong', () => {
+        socket.alive = true;
+    });
+
+    socket.on('message', raw => {
+        try {
+            let message = JSON.parse(raw);
+
+            // Login and account creation
+
+            if (message.type === 'create' || message.type === 'login') {
+                if (socket.id) {
+                    return;
+                }
+
+                if (message.type === 'create') {
+                    if (
+                        typeof message.username !== 'string' ||
+                        !message.username.trim() ||
+                        typeof message.password !== 'string' ||
+                        !message.password.trim() ||
+                        ![0, 1, 2].includes(message.starter)
+                    ) {
+                        throw Error('Complete all fields');
+                    }
+
+                    for (let i = 0; i < accounts.length; i++) {
+                        if (accounts[i].username === message.username) {
+                            throw Error('Username already exists');
+                        }
+                    }
+
+                    let id = 1;
+
+                    for (let i = 0; i < accounts.length; i++) {
+                        if (accounts[i].id >= id) {
+                            id = accounts[i].id + 1;
+                        }
+                    }
+
+                    save({
+                        id: id,
+                        username: message.username,
+                        starter: message.starter,
+                        wins: 0,
+                        coins: 0,
+                        potions: 1
+                    });
+
+                    accounts.push({
+                        id: id,
+                        username: message.username,
+                        password: message.password
+                    });
+
+                    fs.writeFileSync(
+                        'accounts.json',
+                        JSON.stringify(accounts, null, 4)
+                    );
+                }
+
+                let player;
+
+                for (let i = 0; i < accounts.length; i++) {
+                    if (
+                        accounts[i].username === message.username &&
+                        accounts[i].password === message.password
+                    ) {
+                        player = accounts[i];
+                        break;
+                    }
+                }
+
+                if (!player) {
+                    throw Error('Incorrect username or password');
+                }
+
+                for (let client of websocket.clients) {
+                    if (
+                        client !== socket &&
+                        client.id === player.id &&
+                        client.readyState === 1
+                    ) {
+                        throw Error('Account already logged in');
+                    }
+                }
+
+                socket.id = player.id;
+
+                send(socket, { type: 'login' });
+                view(socket);
+
+                return;
+            }
+
+            if (!socket.id) {
+                throw Error('Log in first');
+            }
+
+            // Logout
+
+            if (message.type === 'logout') {
+                save(account(socket));
+                leave(socket, false);
+
+                socket.id = null;
+
+                send(socket, { type: 'logout' });
+            }
+
+            // Return to main menu
+
+            else if (message.type === 'menu') {
+                leave(socket, false);
+
+                send(socket, { type: 'menu' });
+                view(socket);
+            }
+
+            else if (message.type === 'view') {
+                view(socket);
+            }
+
+            // Start a battle
+
+            else if (message.type === 'play') {
+                if (socket.game || waiting === socket) {
+                    throw Error('Already playing or waiting');
+                }
+
+                if (message.mode === 'Computer') {
+                    start(socket, null);
+                } else if (waiting && waiting.readyState === 1) {
+                    let opponent = waiting;
+
+                    waiting = null;
+
+                    start(opponent, socket);
+                } else {
+                    waiting = socket;
+
+                    send(socket, { type: 'waiting' });
+                }
+            }
+
+            // Receive battle actions
+
+            else if (message.type === 'action') {
+                let game = socket.game;
+
+                if (!game || game.done) {
+                    return;
+                }
+
+                let i = game.sockets.indexOf(socket);
+
+                if (game.actions[i] || !valid(game, i, message)) {
+                    throw Error('Invalid action');
+                }
+
+                game.actions[i] = message;
+
+                if (game.mode === 'Computer') {
+                    game.actions[1] = computer(game);
+                }
+
+                if (game.actions[0] && game.actions[1]) {
+                    resolve(game);
+                } else {
+                    state(game);
+                }
+            }
+
+            // Purchase potions
+
+            else if (message.type === 'buy') {
+                if (socket.game) {
+                    throw Error('Finish battle first');
+                }
+
+                let player = account(socket);
+
+                if (message.item === 'potion') {
+                    if (player.coins < 10) {
+                        throw Error('Not enough coins');
+                    }
+
+                    player.coins -= 10;
+                    player.potions++;
+                } else {
+                    throw Error('Unknown item');
+                }
+
+                save(player);
+                view(socket);
+            }
+        } catch (error) {
+            send(socket, {
+                type: 'error',
+                message: error.message
+            });
+        }
+    });
+
+    socket.on('close', () => {
+        leave(socket, true);
+    });
 });
-setInterval(()=>{websocket.clients.forEach(s=>{if(!s.alive){s.terminate();return;}s.alive=false;s.ping();});},5000);
+
+// Check for disconnected players
+
+setInterval(() => {
+    websocket.clients.forEach(socket => {
+        if (!socket.alive) {
+            socket.terminate();
+            return;
+        }
+
+        socket.alive = false;
+        socket.ping();
+    });
+}, 5000);
+
 server.listen(process.env.PORT || 3000);
