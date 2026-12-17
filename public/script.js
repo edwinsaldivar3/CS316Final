@@ -250,10 +250,12 @@ function renderBattle(message) {
     let player = message.mine[message.active];
     let enemy = message.enemy[message.other];
 
+    // Pokemon images
+
     let sprites = {
-        Fire: '🦎',
-        Water: '🐢',
-        Grass: '🌱'
+        Fire: 'images/Charmender.webp',
+        Water: 'images/Squirtel.png',
+        Grass: 'images/Bulbasour.webp'
     };
 
     el('myName').textContent =
@@ -262,8 +264,11 @@ function renderBattle(message) {
     el('enemyName').textContent =
         enemy.name + ' (' + enemy.type + ') HP ' + enemy.hp + '/100';
 
-    el('mySprite').textContent = sprites[player.type];
-    el('enemySprite').textContent = sprites[enemy.type];
+    el('mySprite').innerHTML =
+        '<img src="' + sprites[player.type] + '" alt="' + player.name + '">';
+
+    el('enemySprite').innerHTML =
+        '<img src="' + sprites[enemy.type] + '" alt="' + enemy.name + '">';
 
     el('myHP').style.width = player.hp + '%';
     el('enemyHP').style.width = enemy.hp + '%';
